@@ -17,6 +17,7 @@ pub struct Scene {
     pub shapes: Vec<Box<dyn Shape>>,
     pub lights: Vec<PointLight>,
     pub ambient: Vec3,
+    /// Sky color at the horizon and straight up; misses blend between them.
     pub background: Vec3,
     pub zenith: Vec3,
     pub settings: Settings,

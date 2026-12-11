@@ -16,6 +16,8 @@ impl Material {
         Self {diffuse, specular, shininess}
     }
 
+    /// Plain diffuse material for the tests.
+    #[cfg(test)]
     pub fn lambert(diffuse: Vec3) -> Self {
         Self::new(diffuse, Vec3::ZERO, 1.0)
     }

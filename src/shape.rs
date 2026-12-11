@@ -53,7 +53,8 @@ pub struct ShapeData {
 
 // What a shape knows about its own surface at a hit, in object space
 pub struct LocalHit {
-    pub t: f32,
+    // Ray parameter of the hit (the t in origin + t * direction)
+    pub distance: f32,
 
     // Interpolated (shading) normal
     pub normal: Vec3,
@@ -88,42 +89,33 @@ pub struct Hit<'a> {
 pub trait Shape: Send + Sync {
     fn data(&self) -> &ShapeData;
 
-    fn local_hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<(f32, Vec3)>;
-
-    fn local_surface(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> {
-        let (distance, local_normal) = self.local_hit(ray, t_min, t_max)?;
-        Some(LocalHit {
-            t: distance,
-            normal: local_normal,
-            geometric: local_normal,
-            uv: Vec2::ZERO,
-            tangent: Vec4::ZERO,
-            uv_density: 0.0,
-        })
-    }
+    /// Closest hit in object space, with the outward normal.
+    fn local_surface(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit>;
 
     fn hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit<'_>> {
         let data = self.data();
         let local_ray = data.transform.local_ray(ray);
-        let local_hit = self.local_surface(&local_ray, t_min, t_max)?;
-        
-        let mut geometric = data.transform.world_normal(local_hit.geometric);
-        let mut normal = data.transform.world_normal(local_hit.normal);
-        let mut tangent = data.transform.world_vector(local_hit.tangent.truncate()).normalize_or_zero().extend(local_hit.tangent.w);
+        let local = self.local_surface(&local_ray, t_min, t_max)?;
 
+        let mut geometric = data.transform.world_normal(local.geometric);
+        let mut normal = data.transform.world_normal(local.normal);
+        let mut tangent = data.transform.world_vector(local.tangent.truncate()).normalize_or_zero().extend(local.tangent.w);
+
+        // Treat both sides of a surface as visible. Flipping N also flips w,
+        // so the bitangent w * (N x T) keeps pointing the same way.
         if geometric.dot(*ray.get_direction()) > 0.0 {
             geometric = -geometric;
             normal = -normal;
             tangent.w = -tangent.w;
         }
         Some(Hit {
-            distance: local_hit.t,
-            point: data.transform.world_point(local_ray.evaluate(local_hit.t)),
+            distance: local.distance,
+            point: data.transform.world_point(local_ray.evaluate(local.distance)),
             normal,
             geometric,
-            uv: local_hit.uv,
+            uv: local.uv,
             tangent,
-            uv_density: local_hit.uv_density,
+            uv_density: local.uv_density,
             material: &data.material,
         })
     }

@@ -8,18 +8,8 @@ pub struct Film {
 }
 
 impl Film {
-    pub fn new(width: u32, height: u32) -> Self { /* all pixels black */ 
-        Self {width, height, pixels: vec![Vec3::ZERO; (width * height) as usize]}
-    }
-
-    // Get the dimensions of the film as (width, height) (Stage 2)
-    //pub fn dimensions(&self) -> (u32, u32) {
-        //(self.width, self.height)
-   // }
-
-    #[cfg(test)]
-    pub fn aspect(&self) -> f32 {
-        self.width as f32 / self.height as f32
+    pub fn new(width: u32, height: u32) -> Self { // all pixels black
+        Self { width, height, pixels: vec![Vec3::ZERO; (width * height) as usize] }
     }
 
     pub fn get_pixel(&self, x: u32, y: u32) -> Vec3 {
@@ -27,7 +17,7 @@ impl Film {
         self.pixels[index]
     }
 
-    pub fn set_pixel(&mut self, x: u32, y: u32, color: Vec3) { /* ... */ 
+    pub fn set_pixel(&mut self, x: u32, y: u32, color: Vec3) {
         let index = (y * self.width + x) as usize;
         self.pixels[index] = color;
     }
@@ -36,35 +26,25 @@ impl Film {
         let mut image = RgbImage::new(self.width, self.height);
         for y in 0..self.height { // loop over rows (top to bottom)
             for x in 0..self.width { // loop over columns (left to right)
-                //let index = (y * self.width + x) as usize;
-                let color = self.get_pixel(x, y); //self.pixels[index];
-
-                //let r = (color.x.clamp(0.0, 1.0) * 255.0) as u8;
-                //let g = (color.y.clamp(0.0, 1.0) * 255.0) as u8;
-                //let b = (color.z.clamp(0.0, 1.0) * 255.0) as u8;
-                let r = linear_to_srgb(color.x);
-                let g = linear_to_srgb(color.y);
-                let b = linear_to_srgb(color.z);
-
-                image.put_pixel(x, y, Rgb([r, g, b]));
+                let color = self.get_pixel(x, y);
+                let red = linear_to_srgb(color.x);
+                let green = linear_to_srgb(color.y);
+                let blue = linear_to_srgb(color.z);
+                image.put_pixel(x, y, Rgb([red, green, blue]));
             }
         }
         image.save(path).unwrap();
     }
 }
 
-//let mut film = Film::new(1920, 1080); // a 16:9 digital film
-//let cam = Camera::new(eye, target, Vec3::Y, 60.0, film.aspect());
-//film.save("render.png"); // archive the image to disk
-
 // Stage 2
 // Convert linear lighting to display sRGB only after averaging samples.
 fn linear_to_srgb(value: f32) -> u8 {
-    let x = value.clamp(0.0, 1.0);
-    let encoded = if x <= 0.0031308 {
-        12.92 * x
+    let clamped = value.clamp(0.0, 1.0);
+    let encoded = if clamped <= 0.0031308 {
+        12.92 * clamped
     } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
+        1.055 * clamped.powf(1.0 / 2.4) - 0.055
     };
     (encoded * 255.0).round() as u8
 }
@@ -90,15 +70,6 @@ mod tests {
         film.set_pixel(4, 6, red);
 
         assert_eq!(film.get_pixel(4, 6), red);
-    }
-
-    #[test]
-    fn test_aspect_ratio() {
-        let film = Film::new(1024, 768);
-
-        let expected = 1024.0 / 768.0;
-
-        assert!((film.aspect() - expected).abs() < 0.0001);
     }
 
     #[test]

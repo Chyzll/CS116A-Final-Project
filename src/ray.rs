@@ -1,5 +1,4 @@
 use glam::{Mat4, Vec3};
-use std::fmt;
 
 pub struct Ray {
     origin: Vec3,
@@ -8,15 +7,12 @@ pub struct Ray {
 
 impl Ray {
     pub fn new(origin: Vec3, direction: Vec3) -> Self {
-        Ray { 
-            origin: origin,
-            direction: direction,
-        }
+        Ray { origin, direction }
     }
 
-    // Evaluate method, calculates the point along the ray at a given parameter t
-    pub fn evaluate(&self, t: f32) -> Vec3 {
-        self.origin + self.direction * t
+    // Evaluate method, calculates the point along the ray at a given distance (the ray parameter t)
+    pub fn evaluate(&self, distance: f32) -> Vec3 {
+        self.origin + self.direction * distance
     }
 
     pub fn transform(&self, matrix: &Mat4) -> Ray {
@@ -35,13 +31,6 @@ impl Ray {
     }
 }
 
-impl fmt::Display for Ray {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Ray(origin: {:?}, direction: {:?})", self.origin, self.direction)
-    }
-}
-
-// testing
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,9 +41,9 @@ mod tests {
         let direction = Vec3::new(4.0, 5.0, 6.0);
         let ray = Ray::new(origin, direction);
 
-        let t = 2.0;
+        let distance = 2.0;
         let expected_point = Vec3::new(9.0, 12.0, 15.0);
-        assert_eq!(ray.evaluate(t), expected_point);
+        assert_eq!(ray.evaluate(distance), expected_point);
     }
 
     #[test]
@@ -67,15 +56,6 @@ mod tests {
         // assertions to verify the transformation
         assert_eq!(transformed_ray.get_origin(), &origin);
         assert_eq!(transformed_ray.get_direction(), &direction);
-    }
-
-    #[test]
-    fn test_ray_display() {
-        let origin = Vec3::new(1.0, 2.0, 3.0);
-        let direction = Vec3::new(4.0, 5.0, 6.0);
-        let ray = Ray::new(origin, direction);
-        let expected_output = format!("Ray(origin: {:?}, direction: {:?})", origin, direction);
-        assert_eq!(format!("{}", ray), expected_output);
     }
 
     #[test]

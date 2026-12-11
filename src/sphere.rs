@@ -1,52 +1,20 @@
-use glam::{Quat, Vec3};
+use glam::{Vec2, Vec4};
 
 use crate::material::Material;
 use crate::ray::Ray;
-use crate::shape::{Shape, ShapeData, Transform};
+use crate::shape::{LocalHit, Shape, ShapeData, Transform};
 
+/// A unit sphere at the origin in object space; its transform places, sizes and squashes it.
 pub struct Sphere {
     pub data: ShapeData,
-    //pub center: Vec3,
-    //pub radius: f32,
-    //pub material: Material,
 }
 
-impl Sphere { // center c, radius r
-    pub fn new(center: Vec3, radius: f32, material: Material) -> Self {
-        assert!(radius > 0.0);
-        Self::with_transform(
-            Transform::new(center, Quat::IDENTITY, Vec3::splat(radius)),
-            material,
-        )
-    }
-
+impl Sphere {
     pub fn with_transform(transform: Transform, material: Material) -> Self {
         Self {
-            data: ShapeData {transform, material},
+            data: ShapeData { transform, material },
         }
     }
-
-    /*
-    pub fn hit(&self, e: Vec3, d: Vec3, t_min: f32, t_max: f32) -> Option<Hit> {
-        let ec = e - self.center;
-
-        let a = d.dot(d); // A
-        let b = 2.0 * d.dot(ec); // B
-        let c = ec.dot(ec) - self.radius * self.radius; // C
-
-        let discriminant = b * b - 4.0 * a * c;
-        if discriminant < 0.0 { return None; } // ray misses
-        let sq = discriminant.sqrt();
-
-        let mut t = (-b - sq) / (2.0 * a); // near root first
-        if t < t_min || t > t_max {
-            t = (-b + sq) / (2.0 * a); // else the far root
-            if t < t_min || t > t_max { return None; } // return none if both roots are out of bounds
-        }
-        let p = e + t * d;
-        Some(Hit { distance: t, point: p, normal: (p - self.center) / self.radius })
-    }
-    */
 }
 
 impl Shape for Sphere {
@@ -54,27 +22,32 @@ impl Shape for Sphere {
         &self.data
     }
 
-    fn local_hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<(f32, Vec3)> {
-        let e = *ray.get_origin();
-        let d = *ray.get_direction();
-        let a = d.length_squared();
-        if a <= 0.0 {
+    /// Solve |origin + distance * direction|^2 = 1, written as the quadratic
+    /// a_term * distance^2 + 2 * half_b_term * distance + c_term = 0.
+    fn local_surface(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> {
+        let origin = *ray.get_origin();
+        let direction = *ray.get_direction();
+        let a_term = direction.length_squared();
+        if a_term <= 0.0 {
             return None;
         }
-        let half_b = d.dot(e);
-        let c = e.length_squared() - 1.0;
-        let discriminant = half_b * half_b - a * c;
+        let half_b_term = direction.dot(origin);
+        let c_term = origin.length_squared() - 1.0;
+        let discriminant = half_b_term * half_b_term - a_term * c_term;
         if discriminant < 0.0 {
-            return None;
+            return None; // the ray misses
         }
         let root = discriminant.sqrt();
-        let mut t = (-half_b - root) / a;
-        if t < t_min || t > t_max {
-            t = (-half_b + root) / a;
-            if t < t_min || t > t_max {
+        let mut distance = (-half_b_term - root) / a_term; // near root first
+        if distance < t_min || distance > t_max {
+            distance = (-half_b_term + root) / a_term; // else the far root
+            if distance < t_min || distance > t_max {
                 return None;
             }
         }
-        Some((t, ray.evaluate(t).normalize()))
+        // On a unit sphere at the origin, the outward normal is the hit point itself.
+        let normal = ray.evaluate(distance).normalize();
+        // No UVs: the rock's marble is evaluated at the 3D hit point instead.
+        Some(LocalHit { distance, normal, geometric: normal, uv: Vec2::ZERO, tangent: Vec4::ZERO, uv_density: 0.0 })
     }
 }
