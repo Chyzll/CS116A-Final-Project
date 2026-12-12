@@ -30,6 +30,11 @@ impl Camera {
         Self { origin: eye, right, up: true_up, backward, viewport_width, viewport_height }
     }
 
+    // Angle (radians, small-angle) one pixel subtends, the spread of a primary ray's cone
+    pub fn spread_angle(&self, image_height: u32) -> f32 {
+        self.viewport_height / image_height as f32
+    }
+
     // Create a ray from the camera through the viewport. `across` and `upward` run from
     // 0 to 1: (0, 0) is the lower-left corner of the viewport and (1, 1) the upper-right.
     pub fn get_ray(&self, across: f32, upward: f32) -> Ray {
