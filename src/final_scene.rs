@@ -18,6 +18,7 @@ const MODEL: &str = "assets/model/model.glb";
 const MODEL_HEIGHT: f32 = 1.3;
 const MODEL_SINK: f32 = 0.35;
 const GROUND_COLOR: &str = "assets/ground/color.jpg";
+const GROUND_NORMAL: &str = "assets/ground/normal.jpg";
 
 const ROCK_CENTER: Vec3 = Vec3::new(0.0, 0.05, 0.0);
 const ROCK_SCALE: Vec3 = Vec3::new(0.75, 0.42, 0.6);
@@ -56,6 +57,7 @@ fn place_model(meshes: &mut [MeshData]) {
 fn floor() -> Result<MeshData, String> {
     let mut material = Material::new(Vec3::ONE, Vec3::splat(0.05), 16.0);
     material.color_map = Some(Arc::new(MipTexture::load(Path::new(GROUND_COLOR), ColorSpace::Srgb)?));
+    material.normal_map = Some(Arc::new(MipTexture::load(Path::new(GROUND_NORMAL), ColorSpace::Linear)?));
 
     let half = FLOOR_HALF_SIZE;
     Ok(MeshData {
@@ -67,6 +69,7 @@ fn floor() -> Result<MeshData, String> {
         ],
         normals: vec![Vec3::Y; 4],
         uvs: vec![Vec2::new(0., FLOOR_TILES), Vec2::new(FLOOR_TILES, FLOOR_TILES), Vec2::new(FLOOR_TILES, 0.), Vec2::ZERO],
+        tangents: vec![],
         triangles: vec![[0, 1, 2], [0, 2, 3]],
         material,
     })
@@ -77,8 +80,8 @@ fn rock() -> Sphere {
     Sphere::with_transform(Transform::new(ROCK_CENTER, Quat::from_rotation_y(0.5), ROCK_SCALE), material)
 }
 
-fn build(model: &Path, settings: Settings) -> Result<Built, String> {
-    let mut meshes = gltf_loader::load(model)?;
+fn build(model: &Path, settings: Settings, normal_space: ColorSpace) -> Result<Built, String> {
+    let mut meshes = gltf_loader::load(model, normal_space)?;
     place_model(&mut meshes);
     meshes.push(floor()?);
     let mut scene = Scene {
@@ -110,6 +113,8 @@ struct View {
 }
 
 const HERO: View = View {eye: Vec3::new(0.9, 0.9, 3.3), target: Vec3::new(0.0, 0.75, 0.0), fov: 32.0};
+/// Close-up of the grip and crossguard, where the normal-map bugs show most.
+const CLOSE: View = View {eye: Vec3::new(0.3, 1.3, 0.7), target: Vec3::new(0.0, 1.2, 0.0), fov: 30.0};
 
 fn shoot(built: &Built, view: &View, width: u32, height: u32, grid: u32, output: &str) -> Film {
     let camera = Camera::new(view.eye, view.target, Vec3::Y, view.fov, width as f32 / height as f32);
@@ -133,8 +138,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--model" => model = rest.next().ok_or("--model needs a path")?.clone(),
-            "preview" | "hero" | "pair" | "all" => shot = arg,
-            _ => return Err("Usage: cargo run --release -- [preview|hero|pair|all] [--model FILE.glb]".into()),
+            "preview" | "hero" | "pair" | "bug" | "all" => shot = arg,
+            _ => return Err("Usage: cargo run --release -- [preview|hero|pair|bug|all] [--model FILE.glb]".into()),
         }
     }
     let model = Path::new(&model);
@@ -144,19 +149,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     if shot == "preview" {
         // Small and quick: for tuning the camera and placement, and the BVH speed-up measurement.
-        let built = build(model, normal)?;
+        let built = build(model, normal, ColorSpace::Linear)?;
         shoot(&built, &HERO, 320, 180, 3, "renders/preview.png");
     }
     if shot == "hero" || all {
-        let built = build(model, normal)?;
+        let built = build(model, normal, ColorSpace::Linear)?;
         shoot(&built, &HERO, 1920, 1080, 3, "renders/hero.png");
     }
     if shot == "pair" || all {
         // Same camera, same mesh: flat-shaded base renderer vs. every texture on.
-        let flat = build(model, Settings { textures: false, ..normal })?;
+        let flat = build(model, Settings { textures: false, ..normal }, ColorSpace::Linear)?;
         shoot(&flat, &HERO, 1280, 720, 3, "renders/before_flat.png");
-        let textured = build(model, normal)?;
+        let textured = build(model, normal, ColorSpace::Linear)?;
         shoot(&textured, &HERO, 1280, 720, 3, "renders/after_textured.png");
+    }
+    if shot == "bug" || all {
+        // The gamma bug: normal-map bytes decoded as if they were sRGB colors.
+        let srgb = build(model, normal, ColorSpace::Srgb)?;
+        shoot(&srgb, &CLOSE, 1280, 720, 3, "renders/bug_normal_map_as_srgb.png");
+        let no_fix = build(model, Settings { fix_backfacing_normals: false, ..normal }, ColorSpace::Linear)?;
+        shoot(&no_fix, &CLOSE, 1280, 720, 3, "renders/bug_no_normal_fix.png");
+        let fixed = build(model, normal, ColorSpace::Linear)?;
+        shoot(&fixed, &CLOSE, 1280, 720, 3, "renders/bug_fixed.png");
     }
     Ok(())
 }
