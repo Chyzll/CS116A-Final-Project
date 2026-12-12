@@ -1,11 +1,12 @@
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use gltf::image::Format;
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use crate::{material::Material, mesh::MeshData, texture::{ColorSpace, MipTexture}};
 
 // This loads triangle primitives of a .gltf or .glb file with node transforms baked in
-pub fn load(path : &Path) -> Result<Vec<MeshData>, String> {
+// normal_space is Linear for correct results; Srgb reproduces the gamma bug
+pub fn load(path : &Path, normal_space: ColorSpace) -> Result<Vec<MeshData>, String> {
     let (document, buffers, images) = gltf::import(path).map_err(|error| format!("{}: {error}", path.display()))?;
 
     // Decoding each image once per color space, even when several materials share it
@@ -45,6 +46,7 @@ pub fn load(path : &Path) -> Result<Vec<MeshData>, String> {
             let positions: Vec<Vec3> = reader.read_positions().ok_or("primitive has no positions")?.map(Vec3::from).collect();
             let normals = reader.read_normals().map(|normals| normals.map(Vec3::from).collect()).unwrap_or_default();
             let uvs = reader.read_tex_coords(0).map(|uvs| uvs.into_f32().map(Vec2::from).collect()).unwrap_or_default();
+            let tangents = reader.read_tangents().map(|tangents| tangents.map(Vec4::from).collect()).unwrap_or_default();
             let indices: Vec<u32> = match reader.read_indices() {
                 Some(indices) => indices.into_u32().collect(),
                 None => (0..positions.len() as u32).collect(),
@@ -60,8 +62,11 @@ pub fn load(path : &Path) -> Result<Vec<MeshData>, String> {
             if let Some(info) = pbr.base_color_texture() {
                 material.color_map = Some(texture(info.texture().source().index(), ColorSpace::Srgb)?);
             }
+            if let Some(info) = source.normal_texture() {
+                material.normal_map = Some(texture(info.texture().source().index(), normal_space)?);
+            }
 
-            let mut data = MeshData {positions, normals, uvs, triangles, material};
+            let mut data = MeshData {positions, normals, uvs, tangents, triangles, material};
             data.transform(world);
             meshes.push(data);
         }
