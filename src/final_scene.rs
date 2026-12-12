@@ -107,28 +107,52 @@ struct View {
 
 const HERO: View = View {eye: Vec3::new(0.9, 0.9, 3.3), target: Vec3::new(0.0, 0.75, 0.0), fov: 32.0};
 
-fn shoot(built: &Built, view: &View, width: u32, height: u32, output: &str) -> Film {
+fn shoot(built: &Built, view: &View, width: u32, height: u32, grid: u32, output: &str) -> Film {
     let camera = Camera::new(view.eye, view.target, Vec3::Y, view.fov, width as f32 / height as f32);
     let start = Instant::now();
-    let film = render(&camera, &built.scene, width, height);
+    let film = render(&camera, &built.scene, width, height, grid);
     let seconds = start.elapsed().as_secs_f32();
     film.save(output);
-    println!("{output}: {width}x{height}, {} triangles, {seconds:.2} s", built.triangles);
+    println!(
+        "{output}: {width}x{height}, {} spp, {} triangles, {} threads, {seconds:.2} s",
+        grid * grid,
+        built.triangles,
+        rayon::current_num_threads()
+    );
     film
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    let mut shot = "hero";
     let mut model = MODEL.to_string();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--model" => model = rest.next().ok_or("--model needs a path")?.clone(),
-            "preview" => {}
-            _ => return Err("Usage: cargo run --release -- [preview] [--model FILE.glb]".into()),
+            "preview" | "hero" | "pair" | "all" => shot = arg,
+            _ => return Err("Usage: cargo run --release -- [preview|hero|pair|all] [--model FILE.glb]".into()),
         }
     }
+    let model = Path::new(&model);
     std::fs::create_dir_all("renders").map_err(|error| error.to_string())?;
-    let built = build(Path::new(&model), Settings::default())?;
-    shoot(&built, &HERO, 320, 180, "renders/preview.png");
+    let all = shot == "all";
+    let normal = Settings::default();
+
+    if shot == "preview" {
+        // Small and quick: for tuning the camera and placement, and the BVH speed-up measurement.
+        let built = build(model, normal)?;
+        shoot(&built, &HERO, 320, 180, 3, "renders/preview.png");
+    }
+    if shot == "hero" || all {
+        let built = build(model, normal)?;
+        shoot(&built, &HERO, 1920, 1080, 3, "renders/hero.png");
+    }
+    if shot == "pair" || all {
+        // Same camera, same mesh: flat-shaded base renderer vs. every texture on.
+        let flat = build(model, Settings { textures: false, ..normal })?;
+        shoot(&flat, &HERO, 1280, 720, 3, "renders/before_flat.png");
+        let textured = build(model, normal)?;
+        shoot(&textured, &HERO, 1280, 720, 3, "renders/after_textured.png");
+    }
     Ok(())
 }
