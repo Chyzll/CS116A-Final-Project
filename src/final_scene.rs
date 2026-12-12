@@ -1,5 +1,5 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
-use std::{path::Path, time::Instant};
+use std::{path::Path, time::Instant, sync::Arc};
 
 use crate::{
     camera::Camera,
@@ -11,11 +11,13 @@ use crate::{
     scene::{PointLight, Scene},
     shape::Transform,
     sphere::Sphere,
+    texture::{ColorSpace, MipTexture}
 };
 
 const MODEL: &str = "assets/model/model.glb";
 const MODEL_HEIGHT: f32 = 1.3;
 const MODEL_SINK: f32 = 0.35;
+const GROUND_COLOR: &str = "assets/ground/color.jpg";
 
 const ROCK_CENTER: Vec3 = Vec3::new(0.0, 0.05, 0.0);
 const ROCK_SCALE: Vec3 = Vec3::new(0.75, 0.42, 0.6);
@@ -52,7 +54,9 @@ fn place_model(meshes: &mut [MeshData]) {
 }
 
 fn floor() -> Result<MeshData, String> {
-    let material = Material::new(Vec3::splat(0.5), Vec3::splat(0.05), 16.0);
+    let mut material = Material::new(Vec3::ONE, Vec3::splat(0.05), 16.0);
+    material.color_map = Some(Arc::new(MipTexture::load(Path::new(GROUND_COLOR), ColorSpace::Srgb)?));
+
     let half = FLOOR_HALF_SIZE;
     Ok(MeshData {
         positions: vec![
