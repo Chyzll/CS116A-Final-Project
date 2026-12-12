@@ -4,9 +4,10 @@ use crate::{
     material::Material,
     ray::Ray,
     shape::{LocalHit, Shape, ShapeData, Transform},
+    bvh::{Aabb, Bvh},
 };
 
-/// Indexed triangle data as glTF stores it: one entry per vertex in every attribute list.
+// Indexed triangle data as glTF stores it: one entry per vertex in every attribute list.
 pub struct MeshData {
     pub positions: Vec<Vec3>,
     /// Empty = flat shading.
@@ -31,8 +32,8 @@ impl MeshData {
     }
 }
 
-/// Ray origin + distance * direction against triangle (corner0, corner1, corner2), solved
-/// with Cramer's rule -> (distance, beta, gamma) of the hit. From my Stage 3 mesh code.
+// Ray origin + distance * direction against triangle (corner0, corner1, corner2), solved
+// with Cramer's rule -> (distance, beta, gamma) of the hit. From my Stage 3 mesh code.
 fn hit_triangle(
     corner0: Vec3,
     corner1: Vec3,
@@ -67,18 +68,19 @@ fn hit_triangle(
     Some((distance, beta, gamma))
 }
 
-/// Unnormalized: its length is twice the triangle's area.
+// Unnormalized: its length is twice the triangle's area.
 fn face_normal(corner0: Vec3, corner1: Vec3, corner2: Vec3) -> Vec3 {
     (corner1 - corner0).cross(corner2 - corner0)
 }
 
-/// A triangle mesh with per-vertex normals and UVs.
+// A triangle mesh with per-vertex normals and UVs, accelerated using the BVH
 pub struct TriangleMesh {
     pub data: ShapeData,
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     uvs: Vec<Vec2>,
     triangles: Vec<[u32; 3]>,
+    bvh: Bvh,
 }
 
 impl TriangleMesh {
@@ -89,8 +91,13 @@ impl TriangleMesh {
             let [corner0, corner1, corner2] = triangle.map(|index| positions[index as usize]);
             face_normal(corner0, corner1, corner2).length_squared() > 1e-20
         });
+
+        let boxes: Vec<Aabb> = mesh.triangles.iter().map(|triangle| {triangle.iter().fold(Aabb::EMPTY, |bounds, &index| bounds.grow(mesh.positions[index as usize]))}).collect();
+
         Self {
             data: ShapeData { transform: Transform::identity(), material: mesh.material },
+
+            bvh: Bvh::build(&boxes),
             positions: mesh.positions,
             normals: mesh.normals,
             uvs: mesh.uvs,
@@ -139,22 +146,16 @@ impl Shape for TriangleMesh {
         &self.data
     }
 
-    /// Brute force for now: test every triangle, keep the closest. Step 3 adds a BVH.
-    fn local_surface(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> {
-        let (origin, direction) = (*ray.get_origin(), *ray.get_direction());
-        let mut closest = t_max;
-        let mut best = None;
-        for candidate in 0..self.triangles.len() {
-            let [corner0, corner1, corner2] = self.corners(candidate);
-            if let Some((distance, beta, gamma)) =
-                hit_triangle(corner0, corner1, corner2, origin, direction, t_min, closest)
-            {
-                closest = distance;
-                best = Some((candidate, distance, beta, gamma));
-            }
-        }
-        let (triangle, distance, beta, gamma) = best?;
-        Some(self.surface(triangle, distance, beta, gamma))
+    // The BVH only offers triangles whose boxes the ray enters; each is tested 
+    // with hit_triangle, shrinking t_max as hits are found. 
+    fn local_surface(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<LocalHit> { 
+        let (origin, direction) = (*ray.get_origin(), *ray.get_direction()); 
+        let (distance, (triangle, beta, gamma)) = self.bvh.closest(origin, direction, t_min, t_max, |candidate, closest| { 
+            let [corner0, corner1, corner2] = self.corners(candidate); 
+            let (distance, beta, gamma) = hit_triangle(corner0, corner1, corner2, origin, direction, t_min, closest)?; 
+            Some((distance, (candidate, beta, gamma))) 
+        })?; 
+        Some(self.surface(triangle, distance, beta, gamma)) 
     }
 }
 
@@ -181,5 +182,47 @@ mod tests {
         assert!((surface.distance - 1.0).abs() < 1e-6);
         assert!(surface.uv.abs_diff_eq(Vec2::new(0.25, 0.25), 1e-6));
         assert!((surface.uv_density - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bvh_matches_brute_force() {
+        // A soup of 500 small triangles scattered in a cube, against 300 rays.
+        let mut state = 12345u32;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let mut positions = vec![];
+        let mut triangles = vec![];
+        for triangle in 0..500u32 {
+            let center = Vec3::new(random(), random(), random()) * 10.0;
+            for _ in 0..3 {
+                positions.push(center + Vec3::new(random(), random(), random()) - 0.5);
+            }
+            triangles.push([3 * triangle, 3 * triangle + 1, 3 * triangle + 2]);
+        }
+        let mesh = TriangleMesh::new(MeshData {
+            positions,
+            normals: vec![],
+            uvs: vec![],
+            triangles,
+            material: Material::lambert(Vec3::ONE),
+        });
+        for _ in 0..300 {
+            let origin = Vec3::new(random(), random(), random()) * 14.0 - 2.0;
+            let direction = (Vec3::new(random(), random(), random()) * 10.0 - origin).normalize();
+            let ray = Ray::new(origin, direction);
+            let brute = (0..mesh.triangle_count())
+                .filter_map(|triangle| {
+                    let [corner0, corner1, corner2] = mesh.corners(triangle);
+                    hit_triangle(corner0, corner1, corner2, origin, direction, 1e-4, f32::INFINITY)
+                        .map(|(distance, _, _)| distance)
+                })
+                .fold(f32::INFINITY, f32::min);
+            let fast = mesh.local_surface(&ray, 1e-4, f32::INFINITY).map_or(f32::INFINITY, |surface| surface.distance);
+            assert_eq!(brute, fast);
+        }
     }
 }
