@@ -14,6 +14,8 @@ pub struct MeshData {
     pub normals: Vec<Vec3>,
     /// Empty = no UVs (no textures).
     pub uvs: Vec<Vec2>,
+    /// Empty = generate them from the UVs.
+    pub tangents: Vec<Vec4>,
     pub triangles: Vec<[u32; 3]>,
     pub material: Material,
 }
@@ -23,11 +25,15 @@ impl MeshData {
     pub fn transform(&mut self, matrix: Mat4) {
         let linear = Mat3::from_mat4(matrix);
         let normal_matrix = linear.inverse().transpose();
+        let handedness = linear.determinant().signum();
         for position in &mut self.positions {
             *position = matrix.transform_point3(*position);
         }
         for normal in &mut self.normals {
             *normal = (normal_matrix * *normal).normalize_or_zero();
+        }
+        for tangent in &mut self.tangents {
+            *tangent = (linear * tangent.truncate()).normalize_or_zero().extend(tangent.w * handedness);
         }
     }
 }
@@ -73,12 +79,53 @@ fn face_normal(corner0: Vec3, corner1: Vec3, corner2: Vec3) -> Vec3 {
     (corner1 - corner0).cross(corner2 - corner0)
 }
 
-// A triangle mesh with per-vertex normals and UVs, accelerated using the BVH
+/// Per-vertex tangents from the UV layout (Lengyel 2001). Each triangle's edges are
+/// written as edge = du * T + dv * B and solved for T and B; the results are summed per
+/// vertex, made perpendicular to the normal (Gram-Schmidt), and w records handedness.
+pub fn generate_tangents(positions: &[Vec3], normals: &[Vec3], uvs: &[Vec2], triangles: &[[u32; 3]]) -> Vec<Vec4> {
+    let count = positions.len();
+    let mut tangent_sum = vec![Vec3::ZERO; count];
+    let mut bitangent_sum = vec![Vec3::ZERO; count];
+    let mut fallback_normal = vec![Vec3::ZERO; count];
+    for triangle in triangles {
+        let [index0, index1, index2] = triangle.map(|index| index as usize);
+        let (edge1, edge2) = (positions[index1] - positions[index0], positions[index2] - positions[index0]);
+        let (uv_edge1, uv_edge2) = (uvs[index1] - uvs[index0], uvs[index2] - uvs[index0]);
+        for index in [index0, index1, index2] {
+            fallback_normal[index] += edge1.cross(edge2);
+        }
+        let determinant = uv_edge1.x * uv_edge2.y - uv_edge2.x * uv_edge1.y;
+        if determinant.abs() < 1e-12 {
+            continue; // degenerate UVs: this triangle cannot say which way u runs
+        }
+        let inverse_determinant = 1.0 / determinant;
+        let along_u = (edge1 * uv_edge2.y - edge2 * uv_edge1.y) * inverse_determinant; // dP/du
+        let along_v = (edge2 * uv_edge1.x - edge1 * uv_edge2.x) * inverse_determinant; // dP/dv
+        for index in [index0, index1, index2] {
+            tangent_sum[index] += along_u;
+            bitangent_sum[index] += along_v;
+        }
+    }
+    (0..count)
+        .map(|vertex| {
+            let normal = normals.get(vertex).copied().unwrap_or(fallback_normal[vertex]).normalize_or(Vec3::Y);
+            let tangent = tangent_sum[vertex] - normal * normal.dot(tangent_sum[vertex]);
+            let tangent = tangent.try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
+            // glTF's v runs DOWN the image but a normal map's green runs UP it, so the
+            // bitangent N x T must point against dP/dv. Mirrored UVs flip that, and w = -1.
+            let handedness = if normal.cross(tangent).dot(bitangent_sum[vertex]) > 0.0 { -1.0 } else { 1.0 };
+            tangent.extend(handedness)
+        })
+        .collect()
+}
+
+/// A triangle mesh with UVs and tangents, accelerated by a BVH.
 pub struct TriangleMesh {
     pub data: ShapeData,
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     uvs: Vec<Vec2>,
+    tangents: Vec<Vec4>,
     triangles: Vec<[u32; 3]>,
     bvh: Bvh,
 }
@@ -91,6 +138,9 @@ impl TriangleMesh {
             let [corner0, corner1, corner2] = triangle.map(|index| positions[index as usize]);
             face_normal(corner0, corner1, corner2).length_squared() > 1e-20
         });
+        if !mesh.uvs.is_empty() && mesh.tangents.is_empty() {
+            mesh.tangents = generate_tangents(&mesh.positions, &mesh.normals, &mesh.uvs, &mesh.triangles);
+        }
 
         let boxes: Vec<Aabb> = mesh.triangles.iter().map(|triangle| {triangle.iter().fold(Aabb::EMPTY, |bounds, &index| bounds.grow(mesh.positions[index as usize]))}).collect();
 
@@ -101,6 +151,7 @@ impl TriangleMesh {
             positions: mesh.positions,
             normals: mesh.normals,
             uvs: mesh.uvs,
+            tangents: mesh.tangents,
             triangles: mesh.triangles,
         }
     }
@@ -129,15 +180,16 @@ impl TriangleMesh {
                 .try_normalize()
                 .unwrap_or(geometric)
         };
-        let (uv, uv_density) = if self.uvs.is_empty() {
-            (Vec2::ZERO, 0.0)
+        let (uv, uv_density, tangent) = if self.uvs.is_empty() {
+            (Vec2::ZERO, 0.0, Vec4::ZERO)
         } else {
             let [uv0, uv1, uv2] = vertex.map(|index| self.uvs[index]);
             let uv = uv0 * weight[0] + uv1 * weight[1] + uv2 * weight[2];
             let uv_area = (uv1 - uv0).perp_dot(uv2 - uv0).abs();
-            (uv, uv_area / area.length())
+            let tangent = (0..3).map(|corner| self.tangents[vertex[corner]].truncate() * weight[corner]).sum::<Vec3>();
+            (uv, uv_area / area.length(), tangent.extend(self.tangents[vertex[0]].w))
         };
-        LocalHit { distance, normal, geometric, uv, tangent: Vec4::ZERO, uv_density }
+        LocalHit { distance, normal, geometric, uv, tangent, uv_density }
     }
 }
 
@@ -169,6 +221,7 @@ mod tests {
             positions: vec![Vec3::new(0., 0., 0.), Vec3::new(1., 0., 0.), Vec3::new(1., 1., 0.), Vec3::new(0., 1., 0.)],
             normals: vec![Vec3::Z; 4],
             uvs: vec![Vec2::new(0., 1.), Vec2::new(1., 1.), Vec2::new(1., 0.), Vec2::new(0., 0.)],
+            tangents: vec![],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
             material: Material::lambert(Vec3::ONE),
         }
@@ -182,6 +235,28 @@ mod tests {
         assert!((surface.distance - 1.0).abs() < 1e-6);
         assert!(surface.uv.abs_diff_eq(Vec2::new(0.25, 0.25), 1e-6));
         assert!((surface.uv_density - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tangents_follow_u_and_bitangent_points_up_the_image() {
+        let mesh = quad();
+        for tangent in generate_tangents(&mesh.positions, &mesh.normals, &mesh.uvs, &mesh.triangles) {
+            assert!(tangent.truncate().abs_diff_eq(Vec3::X, 1e-6));
+            // N x T * w must be +Y: the top of the image, where green points.
+            assert!((Vec3::Z.cross(tangent.truncate()) * tangent.w).abs_diff_eq(Vec3::Y, 1e-6));
+        }
+    }
+
+    #[test]
+    fn mirrored_uvs_flip_w() {
+        let mut mesh = quad();
+        for uv in &mut mesh.uvs {
+            uv.x = 1.0 - uv.x;
+        }
+        for tangent in generate_tangents(&mesh.positions, &mesh.normals, &mesh.uvs, &mesh.triangles) {
+            assert!(tangent.truncate().abs_diff_eq(-Vec3::X, 1e-6));
+            assert!((Vec3::Z.cross(tangent.truncate()) * tangent.w).abs_diff_eq(Vec3::Y, 1e-6));
+        }
     }
 
     #[test]
@@ -207,6 +282,7 @@ mod tests {
             positions,
             normals: vec![],
             uvs: vec![],
+            tangents: vec![],
             triangles,
             material: Material::lambert(Vec3::ONE),
         });
