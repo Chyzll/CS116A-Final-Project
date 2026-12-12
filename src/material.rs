@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use std::sync::Arc;
 
 use crate::ray::Ray;
@@ -13,11 +13,13 @@ pub struct Material {
     pub shininess: f32,
     //sRGB color map multiplied into diffuse
     pub color_map: Option<Arc<MipTexture>>,
+    /// Tangent-space normal map (linear, OpenGL convention: green = up the image).
+    pub normal_map: Option<Arc<MipTexture>>,
 }
 
 impl Material {
     pub fn new(diffuse: Vec3, specular: Vec3, shininess: f32) -> Self {
-        Self {diffuse, specular, shininess, color_map: None}
+        Self {diffuse, specular, shininess, color_map: None, normal_map: None}
     }
 
     /// Plain diffuse material for the tests.
@@ -44,13 +46,33 @@ impl Default for Settings {
     }
 }
 
+/// Rotate a normal-map texel from tangent space (T, B, N) into world space.
+pub fn normal_from_map(normal: Vec3, tangent: Vec4, texel: Vec3) -> Vec3 {
+    let tangent_dir = tangent.truncate();
+    // Gram-Schmidt: make T perpendicular to N
+    let Some(tangent_dir) = (tangent_dir - normal * normal.dot(tangent_dir)).try_normalize() else {
+        return normal;
+    };
+    let bitangent = normal.cross(tangent_dir) * tangent.w; // w = -1 on mirrored UVs
+    let mapped = texel * 2.0 - Vec3::ONE; // [0, 1] -> [-1, 1]
+    (tangent_dir * mapped.x + bitangent * mapped.y + normal * mapped.z).try_normalize().unwrap_or(normal)
+}
+
+/// A perturbed normal can point away from the viewer, which shades as a black spot.
+/// Push it back toward the viewer until it sits just above the horizon.
+pub fn face_viewer(normal: Vec3, view: Vec3) -> Vec3 {
+    const MIN_COS: f32 = 0.05;
+    let cos_view = normal.dot(view);
+    if cos_view >= MIN_COS { normal } else { (normal + view * (MIN_COS - cos_view)).normalize() }
+}
+
 // Albedo and shading normal after every texture has been applied
 pub struct Surface {
     pub albedo: Vec3,
     pub normal: Vec3,
 }
 
-pub fn evaluate_surface(scene: &Scene, hit: &Hit, _view: Vec3, _spread: f32) -> Surface {
+pub fn evaluate_surface(scene: &Scene, hit: &Hit, view: Vec3, _spread: f32) -> Surface {
     let material = hit.material;
     let mut surface = Surface {albedo: material.diffuse, normal: hit.normal};
     if !scene.settings.textures {
@@ -58,6 +80,12 @@ pub fn evaluate_surface(scene: &Scene, hit: &Hit, _view: Vec3, _spread: f32) -> 
     }
     if let Some(map) = &material.color_map {
         surface.albedo *= map.sample(hit.uv, 0.0);
+    }
+    if let Some(map) = &material.normal_map {
+        surface.normal = normal_from_map(hit.normal, hit.tangent, map.sample(hit.uv, 0.0));
+    }
+    if scene.settings.fix_backfacing_normals {
+        surface.normal = face_viewer(surface.normal, view);
     }
     surface
 }
@@ -94,4 +122,33 @@ pub fn shade_pixel(scene: &Scene, ray: &Ray, hit: &Hit, spread: f32) -> Vec3 {
     }
 
     color
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_normal_map_texel_keeps_the_normal() {
+        let normal = Vec3::Z;
+        let flat = Vec3::new(0.5, 0.5, 1.0);
+        assert!(normal_from_map(normal, Vec4::new(1.0, 0.0, 0.0, 1.0), flat).abs_diff_eq(normal, 1e-6));
+    }
+
+    #[test]
+    fn green_tilts_toward_the_bitangent() {
+        // Texel pointing straight along +green: the result is N x T (times w).
+        let up = normal_from_map(Vec3::Z, Vec4::new(1.0, 0.0, 0.0, 1.0), Vec3::new(0.5, 1.0, 0.5));
+        assert!(up.abs_diff_eq(Vec3::Y, 1e-6));
+        let mirrored = normal_from_map(Vec3::Z, Vec4::new(1.0, 0.0, 0.0, -1.0), Vec3::new(0.5, 1.0, 0.5));
+        assert!(mirrored.abs_diff_eq(-Vec3::Y, 1e-6));
+    }
+
+    #[test]
+    fn normals_facing_away_are_pulled_back() {
+        let view = Vec3::Z;
+        let fixed = face_viewer(Vec3::new(1.0, 0.0, -0.5).normalize(), view);
+        assert!(fixed.dot(view) > 0.0);
+        assert_eq!(face_viewer(Vec3::Z, view), Vec3::Z);
+    }
 }
