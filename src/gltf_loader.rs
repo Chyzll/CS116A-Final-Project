@@ -1,12 +1,32 @@
 use glam::{Mat4, Vec2, Vec3};
-use std::path::Path;
+use gltf::image::Format;
+use std::{collections::HashMap, path::Path, sync::Arc};
 
-use crate::{material::Material, mesh::MeshData};
+use crate::{material::Material, mesh::MeshData, texture::{ColorSpace, MipTexture}};
 
 // This loads triangle primitives of a .gltf or .glb file with node transforms baked in
 pub fn load(path : &Path) -> Result<Vec<MeshData>, String> {
-    let (document, buffers, _images) = gltf::import(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    
+    let (document, buffers, images) = gltf::import(path).map_err(|error| format!("{}: {error}", path.display()))?;
+
+    // Decoding each image once per color space, even when several materials share it
+    let mut cache: HashMap<(usize, ColorSpace), Arc<MipTexture>> = HashMap::new();
+    let mut texture = |index: usize, space: ColorSpace| -> Result<Arc<MipTexture>, String> {
+        if let Some(cached) = cache.get(&(index, space)) {
+            return Ok(cached.clone());
+        }
+        let image = &images[index];
+        let channels = match image.format {
+            Format::R8 => 1,
+            Format::R8G8 => 2,
+            Format::R8G8B8 => 3,
+            Format::R8G8B8A8 => 4,
+            other => return Err(format!("texture {index}: unsupported format {other:?}")),
+        };
+        let decoded = Arc::new(MipTexture::from_bytes(image.width, image.height, &image.pixels, channels, space));
+        cache.insert((index, space), decoded.clone());
+        Ok(decoded)
+    };
+
     let scene = document.default_scene().or_else(|| document.scenes().next()).ok_or("glTF file has no scene!!!")?;
     let mut meshes = Vec::new();
     let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
@@ -35,7 +55,11 @@ pub fn load(path : &Path) -> Result<Vec<MeshData>, String> {
             let source = primitive.material();
             let pbr = source.pbr_metallic_roughness();
             let [red, green, blue, _alpha] = pbr.base_color_factor();
-            let material = Material::new(Vec3::new(red, green, blue), Vec3::splat(0.2), 40.0);
+
+            let mut material = Material::new(Vec3::new(red, green, blue), Vec3::splat(0.2), 40.0);
+            if let Some(info) = pbr.base_color_texture() {
+                material.color_map = Some(texture(info.texture().source().index(), ColorSpace::Srgb)?);
+            }
 
             let mut data = MeshData {positions, normals, uvs, triangles, material};
             data.transform(world);

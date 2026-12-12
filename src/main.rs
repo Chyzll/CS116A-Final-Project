@@ -8,6 +8,7 @@ mod render;
 mod scene;
 mod shape;
 mod sphere;
+mod texture;
 
 mod final_scene;
 mod gltf_loader;
