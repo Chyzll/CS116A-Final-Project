@@ -8,6 +8,10 @@ mod scene;
 mod shape;
 mod sphere;
 
-fn main() {
-    println!("Nothing to render yet");
+mod final_scene;
+mod gltf_loader;
+
+fn main() -> Result<(), String> { 
+    let args: Vec<String> = std::env::args().skip(1).collect(); 
+    final_scene::run(&args) 
 }
