@@ -1,19 +1,23 @@
 use glam::Vec3;
+use std::sync::Arc;
 
 use crate::ray::Ray;
 use crate::scene::Scene;
 use crate::shape::Hit;
+use crate::texture::MipTexture;
 
 #[derive(Clone)]
 pub struct Material {
     pub diffuse: Vec3,
     pub specular: Vec3,
     pub shininess: f32,
+    //sRGB color map multiplied into diffuse
+    pub color_map: Option<Arc<MipTexture>>,
 }
 
 impl Material {
     pub fn new(diffuse: Vec3, specular: Vec3, shininess: f32) -> Self {
-        Self {diffuse, specular, shininess}
+        Self {diffuse, specular, shininess, color_map: None}
     }
 
     /// Plain diffuse material for the tests.
@@ -46,11 +50,16 @@ pub struct Surface {
     pub normal: Vec3,
 }
 
-pub fn evaluate_surface(_scene: &Scene, hit: &Hit, _view: Vec3, _spread: f32) -> Surface {
-    Surface {
-        albedo: hit.material.diffuse,
-        normal: hit.normal,
+pub fn evaluate_surface(scene: &Scene, hit: &Hit, _view: Vec3, _spread: f32) -> Surface {
+    let material = hit.material;
+    let mut surface = Surface {albedo: material.diffuse, normal: hit.normal};
+    if !scene.settings.textures {
+        return surface;
     }
+    if let Some(map) = &material.color_map {
+        surface.albedo *= map.sample(hit.uv, 0.0);
+    }
+    surface
 }
 
 pub fn shade_pixel(scene: &Scene, ray: &Ray, hit: &Hit, spread: f32) -> Vec3 {
