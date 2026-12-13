@@ -122,6 +122,8 @@ struct View {
 }
 
 const HERO: View = View {eye: Vec3::new(0.9, 0.9, 3.3), target: Vec3::new(0.0, 0.75, 0.0), fov: 32.0};
+/// Low camera looking down the floor, where the far grass aliases without mips.
+const FLOOR: View = View {eye: Vec3::new(0.0, 0.45, 4.0), target: Vec3::new(0.0, 0.2, -6.0), fov: 50.0};
 /// Close-up of the grip and crossguard, where the normal-map bugs show most.
 const CLOSE: View = View {eye: Vec3::new(0.3, 1.3, 0.7), target: Vec3::new(0.0, 1.2, 0.0), fov: 30.0};
 
@@ -140,6 +142,17 @@ fn shoot(built: &Built, view: &View, width: u32, height: u32, grid: u32, output:
     film
 }
 
+/// Root-mean-square difference between two films of the same size.
+fn rmse(image: &Film, reference: &Film, width: u32, height: u32) -> f32 {
+    let mut sum = 0.0;
+    for y in 0..height {
+        for x in 0..width {
+            sum += (image.get_pixel(x, y) - reference.get_pixel(x, y)).length_squared() / 3.0;
+        }
+    }
+    (sum / (width * height) as f32).sqrt()
+}
+
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut shot = "hero";
     let mut model = MODEL.to_string();
@@ -147,8 +160,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--model" => model = rest.next().ok_or("--model needs a path")?.clone(),
-            "preview" | "hero" | "pair" | "bug" | "all" => shot = arg,
-            _ => return Err("Usage: cargo run --release -- [preview|hero|pair|bug|all] [--model FILE.glb]".into()),
+            "preview" | "hero" | "pair" | "mip" | "bug" | "all" => shot = arg,
+            _ => return Err("Usage: cargo run --release -- [preview|hero|pair|mip|bug|all] [--model FILE.glb]".into()),
         }
     }
     let model = Path::new(&model);
@@ -171,6 +184,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
         shoot(&flat, &HERO, 1280, 720, 3, "renders/before_flat.png");
         let textured = build(model, normal, ColorSpace::Linear)?;
         shoot(&textured, &HERO, 1280, 720, 3, "renders/after_textured.png");
+    }
+    if shot == "mip" || all {
+        // One sample per pixel shows the aliasing; 64 samples without mips is the reference.
+        let (width, height) = (1280, 720);
+        let off = build(model, Settings { mip_mapping: false, ..normal }, ColorSpace::Linear)?;
+        let reference = shoot(&off, &FLOOR, width, height, 8, "renders/mip_reference_64spp.png");
+        let aliased = shoot(&off, &FLOOR, width, height, 1, "renders/mip_off.png");
+        let on = build(model, normal, ColorSpace::Linear)?;
+        let filtered = shoot(&on, &FLOOR, width, height, 1, "renders/mip_on.png");
+        println!(
+            "RMSE vs 64-spp reference: mip off {:.4}, mip on {:.4}",
+            rmse(&aliased, &reference, width, height),
+            rmse(&filtered, &reference, width, height)
+        );
     }
     if shot == "bug" || all {
         // The gamma bug: normal-map bytes decoded as if they were sRGB colors.
