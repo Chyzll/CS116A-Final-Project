@@ -3,6 +3,7 @@ mod camera;
 mod film;
 mod material;
 mod mesh;
+mod noise;
 mod ray;
 mod render;
 mod scene;

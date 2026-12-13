@@ -7,6 +7,7 @@ use crate::{
     gltf_loader,
     material::{Material, Settings},
     mesh::{MeshData, TriangleMesh},
+    noise::{Marble, Perlin},
     render::render,
     scene::{PointLight, Scene},
     shape::Transform,
@@ -76,7 +77,15 @@ fn floor() -> Result<MeshData, String> {
 }
 
 fn rock() -> Sphere {
-    let material = Material::new(Vec3::splat(0.35), Vec3::splat(0.08), 24.0);
+    let mut material = Material::new(Vec3::ONE, Vec3::splat(0.08), 24.0);
+    material.marble = Some(Marble {
+        noise: Perlin::new(116),
+        frequency: 3.0,
+        warp: 5.0,
+        base: Vec3::new(0.36, 0.34, 0.32),
+        vein: Vec3::new(0.05, 0.05, 0.06),
+        bump: 0.5,
+    });
     Sphere::with_transform(Transform::new(ROCK_CENTER, Quat::from_rotation_y(0.5), ROCK_SCALE), material)
 }
 
