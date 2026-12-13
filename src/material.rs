@@ -49,6 +49,12 @@ impl Default for Settings {
     }
 }
 
+/// Ray-cone footprint (Akenine-Moller et al. 2019): the cone around a primary ray is
+/// `distance * spread` wide at the hit, stretched by 1 / |cos| on a tilted surface.
+pub fn footprint_width(hit: &Hit, view: Vec3, spread: f32) -> f32 {
+    hit.distance * spread / hit.normal.dot(view).abs().max(0.05)
+}
+
 /// Rotate a normal-map texel from tangent space (T, B, N) into world space.
 pub fn normal_from_map(normal: Vec3, tangent: Vec4, texel: Vec3) -> Vec3 {
     let tangent_dir = tangent.truncate();
@@ -75,17 +81,24 @@ pub struct Surface {
     pub normal: Vec3,
 }
 
-pub fn evaluate_surface(scene: &Scene, hit: &Hit, view: Vec3, _spread: f32) -> Surface {
+pub fn evaluate_surface(scene: &Scene, hit: &Hit, view: Vec3, spread: f32) -> Surface {
     let material = hit.material;
     let mut surface = Surface {albedo: material.diffuse, normal: hit.normal};
     if !scene.settings.textures {
         return surface;
     }
+    let width = footprint_width(hit, view, spread);
+    let fetch = |map: &MipTexture| {
+        if !scene.settings.mip_mapping {
+            return map.sample(hit.uv, 0.0);
+        }
+        map.sample(hit.uv, map.level_for(hit.uv_density, width))
+    };
     if let Some(map) = &material.color_map {
-        surface.albedo *= map.sample(hit.uv, 0.0);
+        surface.albedo *= fetch(map);
     }
     if let Some(map) = &material.normal_map {
-        surface.normal = normal_from_map(hit.normal, hit.tangent, map.sample(hit.uv, 0.0));
+        surface.normal = normal_from_map(hit.normal, hit.tangent, fetch(map));
     }
     if let Some(marble) = &material.marble {
         surface.albedo = marble.color(hit.point);
