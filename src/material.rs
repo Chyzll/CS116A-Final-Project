@@ -1,6 +1,7 @@
 use glam::{Vec3, Vec4};
 use std::sync::Arc;
 
+use crate::noise::Marble;
 use crate::ray::Ray;
 use crate::scene::Scene;
 use crate::shape::Hit;
@@ -15,11 +16,13 @@ pub struct Material {
     pub color_map: Option<Arc<MipTexture>>,
     /// Tangent-space normal map (linear, OpenGL convention: green = up the image).
     pub normal_map: Option<Arc<MipTexture>>,
+    /// Procedural color and bump, evaluated at the 3D hit point.
+    pub marble: Option<Marble>,
 }
 
 impl Material {
     pub fn new(diffuse: Vec3, specular: Vec3, shininess: f32) -> Self {
-        Self {diffuse, specular, shininess, color_map: None, normal_map: None}
+        Self {diffuse, specular, shininess, color_map: None, normal_map: None, marble: None}
     }
 
     /// Plain diffuse material for the tests.
@@ -83,6 +86,10 @@ pub fn evaluate_surface(scene: &Scene, hit: &Hit, view: Vec3, _spread: f32) -> S
     }
     if let Some(map) = &material.normal_map {
         surface.normal = normal_from_map(hit.normal, hit.tangent, map.sample(hit.uv, 0.0));
+    }
+    if let Some(marble) = &material.marble {
+        surface.albedo = marble.color(hit.point);
+        surface.normal = marble.bumped_normal(hit.point, surface.normal);
     }
     if scene.settings.fix_backfacing_normals {
         surface.normal = face_viewer(surface.normal, view);
