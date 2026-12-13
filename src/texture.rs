@@ -119,6 +119,18 @@ impl MipTexture {
         let upper = (lower + 1).min(self.levels.len() - 1);
         self.bilinear(lower, uv).lerp(self.bilinear(upper, uv), lod - lower as f32)
     }
+
+    /// Mip level for a ray footprint. `uv_density` is UV area per world area at the hit,
+    /// `width` is the footprint width in world units. Texels across the footprint =
+    /// width * sqrt(texels per world area); each level halves that, so the level is its log2.
+    pub fn level_for(&self, uv_density: f32, width: f32) -> f32 {
+        if uv_density <= 0.0 || width <= 0.0 {
+            return 0.0;
+        }
+        let base = &self.levels[0];
+        let texels_per_area = uv_density * (base.width * base.height) as f32;
+        (width * texels_per_area.sqrt()).log2().max(0.0)
+    }
 }
 
 #[cfg(test)]
@@ -155,5 +167,14 @@ mod tests {
         assert!((color.levels[0].texels[0].x - 0.5).abs() < 0.01);
         let normal = MipTexture::from_bytes(1, 1, &[128, 128, 255], 3, ColorSpace::Linear);
         assert!((normal.levels[0].texels[0].x - 0.502).abs() < 0.001);
+    }
+
+    #[test]
+    fn level_is_log2_of_texels_covered() {
+        let texture = ramp(256, 256);
+        // UVs 0..1 over a 1x1 surface: 256 texels per unit length.
+        assert_eq!(texture.level_for(1.0, 1.0 / 256.0), 0.0);
+        assert!((texture.level_for(1.0, 4.0 / 256.0) - 2.0).abs() < 1e-5);
+        assert_eq!(texture.level_for(0.0, 1.0), 0.0);
     }
 }
