@@ -203,8 +203,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         // The gamma bug: normal-map bytes decoded as if they were sRGB colors.
         let srgb = build(model, normal, ColorSpace::Srgb)?;
         shoot(&srgb, &CLOSE, 1280, 720, 3, "renders/bug_normal_map_as_srgb.png");
-        let no_fix = build(model, Settings { fix_backfacing_normals: false, ..normal }, ColorSpace::Linear)?;
-        shoot(&no_fix, &CLOSE, 1280, 720, 3, "renders/bug_no_normal_fix.png");
         let fixed = build(model, normal, ColorSpace::Linear)?;
         shoot(&fixed, &CLOSE, 1280, 720, 3, "renders/bug_fixed.png");
     }
