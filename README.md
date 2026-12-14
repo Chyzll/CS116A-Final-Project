@@ -2,7 +2,7 @@
 
 ![Hero image: a medieval arming sword in a marble rock on a grass field](renders/hero.png)
 
-**Duy Luu** · CS 116A, Fall 2026 · [5-minute video](VIDEO_LINK_HERE)
+**Duy Luu** · CS 116A, Fall 2026 · [5-minute video](VIDEO_LINK_HERE or Include it in the canvas submission) · [Poster (PDF)](poster/poster.pdf)
 
 A CPU ray tracer in Rust that renders a 3D-scanned 15th-century arming sword (glTF) in a Perlin-noise
 marble rock on a grass floor,
@@ -62,7 +62,7 @@ directions, not colors, so the fix is to decode it as linear data (`ColorSpace::
 - Sword: "German Arming Sword" (15th century, Oakeshott Collection OC007), 3D scan by The Oakeshott
   Institute, https://sketchfab.com/3d-models/german-arming-sword-4c8da04032aa4d0386620148bb227ddc,
   licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Unmodified glTF download in
-  `assets/model/german_arming_sword.glb`.
+  `assets/model/model.glb`.
 - Ground: "Aerial Grass Rock", Poly Haven, https://polyhaven.com/a/aerial_grass_rock, CC0.
   Diffuse and OpenGL normal maps, 2K, in `assets/ground/`.
 

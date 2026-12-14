@@ -1,9 +1,9 @@
-Asset credits (paste into the README's "Assets and credits" section)
+Asset credits
 
 Sword: "German Arming Sword" (15th century, Oakeshott Collection OC007), 3D scan by The Oakeshott Institute.
   https://sketchfab.com/3d-models/german-arming-sword-4c8da04032aa4d0386620148bb227ddc
   License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-  Unmodified GLB download (4K base color, normal and metallic-roughness maps) in assets/model/german_arming_sword.glb.
+  Unmodified GLB download (4K base color, normal and metallic-roughness maps) in assets/model/model.glb.
 
 Ground: "Aerial Grass Rock", Poly Haven.
   https://polyhaven.com/a/aerial_grass_rock  License: CC0 1.0 (public domain).
