@@ -2,7 +2,7 @@
 
 ![Hero image: a medieval arming sword in a marble rock on a grass field](renders/hero.png)
 
-**Duy Luu** · CS 116A, Fall 2026 · [5-minute video](VIDEO_LINK_HERE or Include it in the canvas submission) · [Poster (PDF)](poster/poster.pdf)
+**Duy Luu** · CS 116A, Fall 2026 · [Video](https://drive.google.com/file/d/1uVc6dGnw6Lm--1zEaQD-kDksUuydIbpn/view?usp=sharing) · [Poster (PDF)](poster/poster.pdf)
 
 A CPU ray tracer in Rust that renders a 3D-scanned 15th-century arming sword (glTF) in a Perlin-noise
 marble rock on a grass floor,
