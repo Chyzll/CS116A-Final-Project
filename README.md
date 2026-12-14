@@ -1,10 +1,11 @@
 # A Textured and Normal-Mapped Scene: CS 116A Final Project (Option H)
 
-![Hero image: a sword in a marble rock on a grass field](renders/hero.png)
+![Hero image: a medieval arming sword in a marble rock on a grass field](renders/hero.png)
 
 **Duy Luu** · CS 116A, Fall 2026 · [5-minute video](VIDEO_LINK_HERE)
 
-A CPU ray tracer in Rust that renders a glTF sword in a Perlin-noise marble rock on a grass floor,
+A CPU ray tracer in Rust that renders a 3D-scanned 15th-century arming sword (glTF) in a Perlin-noise
+marble rock on a grass floor,
 with color maps, normal maps and mip-mapping.
 
 ## Build and run
@@ -26,17 +27,18 @@ RMSE of 1-sample-per-pixel renders against a 64-sample render without mip-mappin
 
 | | RMSE | Render time |
 |---|---|---|
-| Mip-mapping off | 0.0136 | 0.02 s |
-| Mip-mapping on | 0.0102 (25% lower) | 0.02 s |
+| Mip-mapping off | 0.0137 | 0.02 s |
+| Mip-mapping on | 0.0103 (25% lower) | 0.02 s |
 
-Conditions: 1280x720, 1 sample per pixel (reference: 64), 8,248 triangles, 24 threads,
+Conditions: 1280x720, 1 sample per pixel (reference: 64), 75,002 triangles, 24 threads,
 Intel Core Ultra 9 285K, release build.
 
 ## Bug and fix: normal map decoded as sRGB
 
 Decoding the normal map's bytes as sRGB colors bends every normal: a flat texel (128, 128, 255)
 should mean (0, 0, 1), but the sRGB curve turns it into (0.22, 0.22, 1.0), and after the 2c - 1 remap
-the normal tilts 39 degrees, so the smooth grip and crossguard look faceted. A normal map holds
+every normal tilts 39 degrees the same way: the leather grip loses its relief and the flat blade is
+shaded as if turned toward the light, so it washes out white. A normal map holds
 directions, not colors, so the fix is to decode it as linear data (`ColorSpace::Linear` in
 `gltf_loader::load`).
 
@@ -57,8 +59,10 @@ directions, not colors, so the fix is to decode it as linear data (`ColorSpace::
 
 ## Assets and credits
 
-- Sword: "Antique Estoc" by Ulan Cabanilla (modeling) and James Ray Cock (texturing), Poly Haven,
-  https://polyhaven.com/a/antique_estoc, CC0. In `assets/model/model.glb`.
+- Sword: "German Arming Sword" (15th century, Oakeshott Collection OC007), 3D scan by The Oakeshott
+  Institute, https://sketchfab.com/3d-models/german-arming-sword-4c8da04032aa4d0386620148bb227ddc,
+  licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Unmodified glTF download in
+  `assets/model/german_arming_sword.glb`.
 - Ground: "Aerial Grass Rock", Poly Haven, https://polyhaven.com/a/aerial_grass_rock, CC0.
   Diffuse and OpenGL normal maps, 2K, in `assets/ground/`.
 

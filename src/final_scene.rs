@@ -27,7 +27,7 @@ const FLOOR_HALF_SIZE: f32 = 60.0;
 const FLOOR_TILES: f32 = 60.0;
 
 fn model_rotation() -> Quat {
-    Quat::from_rotation_y(0.6) * Quat::from_rotation_z(std::f32::consts::PI)
+    Quat::from_rotation_y(0.6) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
 }
 
 struct Built {
@@ -125,7 +125,7 @@ const HERO: View = View {eye: Vec3::new(0.9, 0.9, 3.3), target: Vec3::new(0.0, 0
 /// Low camera looking down the floor, where the far grass aliases without mips.
 const FLOOR: View = View {eye: Vec3::new(0.0, 0.45, 4.0), target: Vec3::new(0.0, 0.2, -6.0), fov: 50.0};
 /// Close-up of the grip and crossguard, where the normal-map bugs show most.
-const CLOSE: View = View {eye: Vec3::new(0.3, 1.3, 0.7), target: Vec3::new(0.0, 1.2, 0.0), fov: 30.0};
+const CLOSE: View = View {eye: Vec3::new(0.3, 1.3, 0.7), target: Vec3::new(0.0, 1.26, 0.0), fov: 25.0};
 
 fn shoot(built: &Built, view: &View, width: u32, height: u32, grid: u32, output: &str) -> Film {
     let camera = Camera::new(view.eye, view.target, Vec3::Y, view.fov, width as f32 / height as f32);
