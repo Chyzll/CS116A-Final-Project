@@ -32,6 +32,18 @@ RMSE of 1-sample-per-pixel renders against a 64-sample render without mip-mappin
 Conditions: 1280x720, 1 sample per pixel (reference: 64), 8,248 triangles, 24 threads,
 Intel Core Ultra 9 285K, release build.
 
+## Bug and fix: normal map decoded as sRGB
+
+Decoding the normal map's bytes as sRGB colors bends every normal: a flat texel (128, 128, 255)
+should mean (0, 0, 1), but the sRGB curve turns it into (0.22, 0.22, 1.0), and after the 2c - 1 remap
+the normal tilts 39 degrees, so the smooth grip and crossguard look faceted. A normal map holds
+directions, not colors, so the fix is to decode it as linear data (`ColorSpace::Linear` in
+`gltf_loader::load`).
+
+| Bug | Fixed |
+|---|---|
+| ![Normal map decoded as sRGB](renders/bug_normal_map_as_srgb.png) | ![Normal map decoded as linear](renders/bug_fixed.png) |
+
 ## Lectures and code
 
 | Technique | Lecture | Code |
